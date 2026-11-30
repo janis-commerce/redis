@@ -6,6 +6,7 @@ const assert = require('assert');
 const sinon = require('sinon');
 
 const RedisLib = require('@redis/client');
+const lllog = require('lllog');
 
 const Settings = require('@janiscommerce/settings');
 const Events = require('@janiscommerce/events');
@@ -404,6 +405,32 @@ describe('Redis', () => {
 
 			sinon.assert.notCalled(Settings.get);
 			sinon.assert.calledOnceWithExactly(on, 'error', sinon.match.func);
+		});
+
+		it('Should log the error when the Redis client emits an error event', async () => {
+
+			const connectStub = sinon.stub().resolves();
+			const quitStub = sinon.stub().resolves();
+			const on = sinon.stub();
+
+			const conn = { connect: connectStub, quit: quitStub, on };
+
+			stubSettings();
+
+			sinon.stub(RedisLib, 'createClient')
+				.returns(conn);
+
+			const loggerPrototype = Object.getPrototypeOf(lllog());
+			sinon.stub(loggerPrototype, 'error');
+
+			await Redis.connect({ url: 'redis://write.redis.my-service.com' });
+
+			const [, errorHandler] = on.lastCall.args;
+
+			errorHandler(new Error('Connection lost'));
+
+			sinon.assert.calledOnceWithExactly(on, 'error', sinon.match.func);
+			sinon.assert.calledOnceWithExactly(loggerPrototype.error, 'Redis Client Error - Connection lost');
 		});
 	});
 
